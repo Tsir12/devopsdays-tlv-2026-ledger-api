@@ -104,3 +104,51 @@ test_deny_critical_findings_staging if {
 test_no_scan_required_on_dev if {
 	allow with input as base_dev
 }
+
+# helpers for PROD
+good_release_approval := {
+	"kind": "release-approval",
+	"verified": true,
+	"signer": "test",
+	"predicate": {"approver": "Rita Release-Manager", "role": "Release Manager", "ticket": "CHG0012345"},
+}
+
+base_prod := {
+	"stage": "PROD",
+	"expected_tree": "abc123",
+	"evidence": [good_build_identity, good_unit_test, good_security_scan, good_release_approval],
+}
+
+# --- allow PROD ---
+
+test_allow_prod if {
+	allow with input as base_prod
+}
+
+# --- deny: no release-approval on PROD ---
+
+test_deny_no_release_approval_prod if {
+	d := deny with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, good_security_scan]})
+	"no verified release-approval evidence" in d
+}
+
+# --- deny: release-approval from wrong role ---
+
+test_deny_wrong_role_prod if {
+	bad := object.union(good_release_approval, {"predicate": {"approver": "Dev Dan", "role": "Developer", "ticket": "CHG0012345"}})
+	d := deny with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, good_security_scan, bad]})
+	count([msg | some msg in d; startswith(msg, "no release-approval by a Release Manager")]) > 0
+}
+
+# --- wrong-role approval does NOT block a later correct one ---
+
+test_wrong_role_does_not_block_correct_role if {
+	wrong := object.union(good_release_approval, {"predicate": {"approver": "Dev Dan", "role": "Developer", "ticket": "CHG0099"}})
+	allow with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, good_security_scan, wrong, good_release_approval]})
+}
+
+# --- release-approval rules do NOT fire outside PROD ---
+
+test_no_approval_required_on_staging if {
+	allow with input as base_staging
+}
