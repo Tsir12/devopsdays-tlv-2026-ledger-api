@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ledger-api delivery explained</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interactive explainer of the ledger-api delivery pipeline: which components are involved, how they interact, what is stored where and how it is verified.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef3f5);--mute:light-dark(#4a5960,#a8b8c0);
+  --pale:light-dark(#e3ecf0,#1a2830);--card:light-dark(#fff,#10191e);--line:light-dark(#b9c9d1,#3a4e58);
+  --slate:light-dark(#1f5a77,#1b485d);--slate2:light-dark(#17475f,#143746);--link:light-dark(#1f5a77,#8cc6e0);
+  --red:light-dark(#d40f02,#ff7266);--redfill:light-dark(#d40f02,#c22b1f);
+  --serif:"Source Serif 4",Georgia,serif;--sans:Inter,system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+h1,h2,h3,p,ul,ol,table,figure{margin:0}
+h1,h2{font-family:var(--serif);font-weight:600;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,52px);letter-spacing:-.01em}
+h2{font-size:clamp(28px,3.2vw,40px)}
+h3{font-size:17px;line-height:1.3}
+a{color:var(--link)}
+code{font:.88em/1.4 var(--mono);overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.band{padding:clamp(36px,4.6vw,68px) max(16px,calc((100vw - 1240px)/2),4vw)}
+.pale{background:var(--pale)}
+.slate{background:var(--slate);color:#fff}
+.lead{max-width:68ch;margin-top:12px;color:var(--mute)}
+.slate .lead{color:#dbe9f0}
+.scroll{overflow-x:auto}
+
+/* section links */
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--line);display:flex;gap:22px;overflow-x:auto;padding:0 max(16px,calc((100vw - 1240px)/2),4vw);scrollbar-width:none}
+nav a{flex:none;padding:11px 0;font-size:15px;font-weight:500;color:var(--ink);text-decoration:none}
+nav a:hover{text-decoration:underline;text-underline-offset:5px}
+@media(max-height:640px),(max-width:900px){nav{position:static}html{scroll-padding-top:12px}}
+
+/* hero */
+.hero{padding-top:0;padding-bottom:clamp(28px,3vw,44px)}
+.tab{display:block;width:44px;height:16px;background:var(--redfill);margin-bottom:20px}
+.hero .lead{font-size:18px}
+.steps{display:flex;gap:4px;margin:22px 0 14px;overflow-x:auto;padding:3px}
+.steps button{flex:1 0 auto;min-height:46px;padding:6px 12px;border:0;border-bottom:4px solid var(--line);background:none;font-size:15px;font-weight:600;text-align:left;cursor:pointer;white-space:nowrap}
+.steps button:not([aria-current]):hover{background:var(--pale)}
+.steps .done{border-color:var(--slate)}
+.steps .no{border-color:var(--red)}
+.steps [aria-current]{background:var(--ink);color:var(--bg)}
+.steps .x{color:var(--red)}
+.steps [aria-current] .x{color:inherit}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+@media(min-width:1120px){.stage{grid-template-columns:minmax(0,2.15fr) minmax(0,1fr);gap:28px}}
+
+/* map */
+.map{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.5fr);gap:58px}
+.map svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+.zone{padding:12px;display:grid;gap:14px}
+.zone>h3{font-size:15px}
+.gh{background:var(--pale);grid-template-rows:auto auto auto 1fr;row-gap:44px}
+.gh>h3{margin-bottom:-30px}
+.jf{background:var(--slate);color:#fff;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr auto auto auto;gap:12px 28px}
+.jf>h3{grid-column:1/-1}
+.n{background:var(--card);color:var(--ink);padding:10px;font-size:13px;line-height:1.4;transition:box-shadow .25s,opacity .25s}
+.n b{display:block;font-size:14px;margin-bottom:3px}
+.n.idle{opacity:.78}
+.n.on{box-shadow:0 0 0 3px var(--ink)}
+.jf .n.on{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--ink)}
+#n-stg,#n-prd{grid-row:2/5}
+#n-stg{grid-column:2}#n-prd{grid-column:3}
+#n-app{grid-column:1/-1}
+.mut{color:var(--mute)}
+.refs{list-style:none;padding:0}
+.refs li{display:flex;justify-content:space-between;gap:6px;padding:2px 0;border-top:1px solid var(--line)}
+.refs li.off{color:var(--mute)}
+.refs code{font-size:12.5px;white-space:nowrap}
+#n-gate{border-top:6px solid var(--redfill);display:flex;flex-direction:column}
+.verdict{font:600 28px/1.1 var(--serif);margin:4px 0}
+.verdict.deny{background:var(--redfill);color:#fff;margin:6px -10px;padding:6px 10px}
+.why{color:var(--red);font-weight:600}
+.img{border:2px solid var(--ink);margin-top:6px}
+.img>code{display:block;background:var(--ink);color:var(--bg);padding:4px 7px;font-size:13px}
+.img>span{display:block;padding:5px 7px}
+.seals{list-style:none;padding:0;margin:0}
+.seals li{display:flex;gap:7px;align-items:center;padding:4px 7px;border-top:1px dashed var(--line);min-height:29px}
+.seals li.off{color:var(--mute)}
+.seals svg{flex:none;width:19px;height:19px;color:var(--slate)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .seals svg{color:var(--link)}}
+:root[data-theme=dark] .seals svg{color:var(--link)}
+.seals .off svg{color:var(--line)}
+:root .seals .bad svg{color:var(--redfill)!important}
+.seals .new{animation:stamp .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes stamp{from{transform:scale(1.18);opacity:.2}}
+.track{display:flex;gap:6px;margin-top:4px}
+.track span{flex:1;padding:4px 8px;background:var(--pale);color:var(--mute);font-weight:600}
+.track .hit{background:var(--slate);color:#fff}
+@media(max-width:860px){.zone{padding:9px}.map{gap:48px}.n{padding:8px}}
+@media(max-width:660px){
+  .map{grid-template-columns:minmax(0,1fr);gap:12px}
+  .map svg.wires{display:none}
+  .stage .tell{order:-1}
+  .gh{grid-template-columns:1fr 1fr;grid-template-rows:none;row-gap:12px}.gh>h3{margin:0}.gh>h3,#n-repo{grid-column:1/-1}
+  .jf{grid-template-columns:1fr 1fr;grid-template-rows:none}
+  #n-dev{grid-column:1/-1}#n-stg,#n-prd{grid-row:auto;grid-column:auto}
+}
+/* telling */
+.tell{display:flex;flex-direction:column;gap:12px}
+.tell h2{font-size:27px}
+.tell time{font-size:15px;color:var(--mute)}
+.tell ol{list-style:none;padding:0;border-top:1px solid var(--line)}
+.tell li{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.45}
+.dot{width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700;display:grid;place-items:center}
+.check{background:var(--pale);padding:12px 14px;font-size:15px}
+.check b{display:block}
+.go{display:flex;gap:8px;margin-top:auto}
+.btn{min-height:44px;padding:8px 18px;border:2px solid var(--ink);background:none;font-weight:600;cursor:pointer}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.35;cursor:default}
+
+/* one tree */
+.tree{display:grid;gap:20px 56px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);align-items:stretch;margin-top:28px}
+.tree>div{position:relative;background:var(--card);padding:16px 18px}
+.tree>div+div::before{content:"";position:absolute;left:-46px;top:50%;width:28px;height:3px;background:var(--ink)}
+.tree>div+div::after{content:"";position:absolute;left:-22px;top:calc(50% - 6.5px);border:8px solid transparent;border-left:12px solid var(--ink);border-right:0}
+.tree ul{list-style:none;padding:0;margin-top:8px}
+.tree li{display:grid;grid-template-columns:76px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.big{font:600 clamp(26px,2.8vw,36px)/1.1 var(--mono);letter-spacing:-.03em;margin:10px 0 8px;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 40px;margin-top:26px}
+.two p{margin-top:4px}
+@media(max-width:760px){.tree{grid-template-columns:minmax(0,1fr);gap:34px}
+  .tree>div+div::before{left:28px;top:-30px;width:3px;height:16px}
+  .tree>div+div::after{left:21.5px;top:-16px;border:8px solid transparent;border-top:11px solid var(--ink);border-bottom:0}}
+
+/* workflows */
+.wf{padding:26px 0;border-top:2px solid var(--ink);margin-top:28px;display:grid;gap:16px 36px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.wf{grid-template-columns:270px minmax(0,1fr)}}
+.wf h3{font:600 25px/1.15 var(--serif)}
+.wf .on{font-weight:600;margin:6px 0}
+.jobs{display:flex;gap:30px;align-items:stretch}
+.jobs>div{flex:1;display:flex;flex-direction:column;gap:12px;position:relative}
+.jobs>div+div::before{content:"";position:absolute;left:-21px;top:24px;border:7px solid transparent;border-left:11px solid var(--ink);border-right:0}
+.job{background:var(--pale);padding:11px 12px;font-size:14.5px;line-height:1.45;flex:1}
+.job b{display:block;font-size:15px}
+.job i{display:block;font-style:normal;font-weight:600;color:var(--red);font-size:14px}
+.job code{display:block;margin-top:6px;font-size:13px;color:var(--mute)}
+.job.gate{border-top:6px solid var(--redfill)}
+.job.quiet{background:none;outline:1px dashed var(--line);outline-offset:-1px;flex:0 0 auto}
+@media(max-width:760px){.jobs{flex-direction:column;gap:26px}.job.quiet{order:-1}.jobs>div+div::before{left:12px;top:-18px;border:7px solid transparent;border-top:11px solid var(--ink);border-bottom:0}}
+
+/* tables */
+table{width:100%;border-collapse:collapse;margin-top:26px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:11px 18px 11px 0;border-bottom:1px solid var(--line)}
+th{border-bottom:2px solid var(--ink);font-size:14px}
+td:first-child{font-weight:600}
+tr.grp td{padding-top:24px;font:600 21px/1.2 var(--serif);border-bottom:2px solid var(--ink)}
+
+/* checks */
+.checks{list-style:none;padding:0;margin-top:28px;border-top:2px solid var(--ink)}
+.checks li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:8px 36px;padding:20px 0;border-bottom:1px solid var(--line)}
+.checks h3{font:600 23px/1.2 var(--serif)}
+.checks span{display:block;font-size:14px;font-weight:600;color:var(--mute)}
+@media(max-width:820px){.checks li{grid-template-columns:minmax(0,1fr)}}
+
+/* simulator */
+.sim{display:grid;gap:26px 44px;margin-top:26px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){.sim{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.presets button{min-height:44px;padding:8px 14px;border:1px solid #9cc0d0;background:none;color:#fff;cursor:pointer;font-size:15px}
+.presets button:hover{background:var(--slate2)}
+.seg{display:flex;border:0;padding:0;margin:0}
+.seg legend{padding:0;margin-bottom:6px;font-weight:600}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:48px;border:2px solid #fff;margin-left:-2px;font-weight:600}
+.seg label:first-of-type span{margin-left:0}
+.seg input:checked+span{background:#fff;color:#121212}
+.seg input:focus-visible+span{outline:3px solid #fff;outline-offset:3px}
+.pick{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:4px 16px;align-items:center;padding:12px 0;border-bottom:1px solid #6f9db1}
+.pick label{font-weight:600}
+.pick small{grid-column:1/-1;font-size:14px;color:#dbe9f0}
+.pick select{width:100%;min-height:46px;padding:8px 10px;border:0;border-radius:0;background:#fff;color:#121212;font-size:16px}
+.out{background:var(--card);color:var(--ink);padding:20px 22px;align-self:start;border-top:8px solid var(--redfill)}
+.out .verdict{font-size:54px}
+.out .verdict.deny{margin:-20px -22px 14px;padding:8px 22px}
+.out ul{padding-left:20px}
+.out li{margin:4px 0}
+.out li code{color:var(--red);font-weight:600}
+.warn{margin-top:12px;padding:12px 14px;background:var(--pale);font-size:15px}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+pre{margin:8px 0 0;padding:12px;background:var(--pale);font:13px/1.5 var(--mono);overflow:auto;max-height:340px}
+@media(max-width:480px){.pick{grid-template-columns:minmax(0,1fr)}}
+
+/* gaps */
+.gaps{list-style:none;padding:0;margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:0 44px}
+.gaps li{border-top:2px solid var(--ink);padding:16px 0 26px}
+.gaps li.hot{border-top:8px solid var(--redfill);padding-top:10px}
+.gaps h3{font:600 22px/1.2 var(--serif);margin-bottom:6px}
+.gaps p+p{margin-top:8px}
+footer{font-size:15px}
+footer p{max-width:80ch}
+
+@media(max-width:700px){
+  .stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--line)}
+  .stack td{border:0;padding:3px 0}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--mute);font-weight:600}
+  .stack tr.grp{padding-bottom:0}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="seal" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .8l2.6 2 3.2-.5 1.200 3 3 1.200-.5 3.200 2 2.600-2 2.600.5 3.200-3 1.200-1.200 3-3.200-.5-2.600 2-2.600-2-3.200.5-1.200-3-3-1.200.5-3.200-2-2.600 2-2.600L2 6.500l3-1.200 1.200-3 3.200.5z"/><path d="M7.300 12.400l3.200 3.200 6.200-6.700" fill="none" stroke="#fff" stroke-width="2.400"/></symbol>
+  <symbol id="noseal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></symbol>
+  <symbol id="badseal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.600"/></symbol>
+</svg>
+
+<header class="band hero" id="journey">
+  <span class="tab"></span>
+  <h1>How a ledger-api change earns its way to production</h1>
+  <p class="lead">The image is built once. Signed evidence is attached to it in Artifactory, and every later step reads that evidence before moving the same bytes forward. Step through a real run from 22 December 2026, including the two releases the gate refused.</p>
+
+  <div class="steps" id="steps" role="group" aria-label="Steps of the run"></div>
+
+  <div class="stage">
+    <div class="map" id="map">
+      <div class="zone gh">
+        <h3>GitHub</h3>
+        <div class="n" id="n-repo"><b>Repository</b><ul class="refs" id="refs"></ul></div>
+        <div class="n" id="n-run"><b>Actions runner</b><span id="run"></span></div>
+        <div class="n" id="n-gate"><b>Policy gate</b><span id="gate"></span></div>
+      </div>
+      <div class="zone jf">
+        <h3>JFrog platform</h3>
+        <div class="n" id="n-dev"><b>docker-dev-local</b><div id="dev"></div></div>
+        <div class="n" id="n-stg"><b>docker-staging-local</b><div id="stg"></div></div>
+        <div class="n" id="n-prd"><b>docker-prod-local</b><div id="prd"></div></div>
+        <div class="n" id="n-bi"><b>Build-info</b><span id="bi"></span></div>
+        <div class="n" id="n-xray"><b>Xray</b><span id="xray"></span></div>
+        <div class="n" id="n-app"><b>AppTrust application version</b><span id="app"></span></div>
+      </div>
+      <svg class="wires" id="wires" aria-hidden="true"></svg>
+    </div>
+    <div class="tell" id="tell" aria-live="polite"></div>
+  </div>
+</header>
+
+<nav aria-label="Sections">
+  <a href="#journey">The journey</a><a href="#identity">One content, one image</a><a href="#parts">Components</a><a href="#workflows">Four workflows</a><a href="#storage">What is stored where</a><a href="#checks">How it is verified</a><a href="#gate-sim">Try the gate</a><a href="#red">When it goes red</a><a href="#gaps">Known gaps</a>
+</nav>
+
+<section class="band pale" id="identity">
+  <h2>Four commits, one content, one image</h2>
+  <p class="lead">Every merge makes a new commit, so a cache keyed on commit id would rebuild at each branch. This pipeline asks for git’s <em>tree hash</em> instead: a fingerprint of all the files, whatever the history.</p>
+  <div class="tree">
+    <div><h3>Commits</h3>
+      <ul>
+        <li><code>df61283</code><span>the developer’s signed commit</span></li>
+        <li><code>64c0e41</code><span>merge into <b>dev</b></span></li>
+        <li><code>5265397</code><span>merge into <b>staging</b></span></li>
+        <li><code>09b4605</code><span>merge into <b>main</b>, tagged v1.0.0 to v1.0.2</span></li>
+      </ul></div>
+    <div><h3>The same tree hash</h3><p class="big">7aa651385a73…</p><p>Run <code>git rev-parse 'HEAD^{tree}'</code> on any of the four and you get this value.</p></div>
+    <div><h3>One image tag</h3><p class="big">7aa651385a73-9</p><p>First 12 characters of the tree, then the number of the PR run that built it.</p></div>
+  </div>
+  <div class="two">
+    <div><h3>How “built before?” is answered</h3><p><code>scripts/ci/identity.sh</code> searches Artifactory for a <code>manifest.json</code> whose property <code>lab.source.tree</code> equals the current tree. All four workflows start with this question.</p></div>
+    <div><h3>When a merge breaks the match</h3><p>If the target branch had moved on, the merge combines both sides into a new tree that nobody built. Promote then stops. Bring the branch up to date before merging.</p></div>
+    <div><h3>Every file counts</h3><p>The tree covers the whole repository. Editing the README, the policy, or this page produces new content, and so a new image.</p></div>
+  </div>
+</section>
+
+<section class="band" id="parts">
+  <h2>Who does what</h2>
+  <p class="lead">GitHub runs things. The JFrog platform remembers things. The gate runs on a GitHub runner, but believes only what the platform returns.</p>
+  <table class="stack"><thead><tr><th style="width:21%">Component</th><th style="width:40%">Its job here</th><th>Why you can rely on it</th></tr></thead><tbody id="partrows"></tbody></table>
+</section>
+
+<section class="band pale" id="workflows" style="--pale:var(--card);background:light-dark(#e3ecf0,#1a2830)">
+  <h2>Only one of the four workflows can build</h2>
+  <p class="lead">The PR pipeline builds and attests. The other three find that artifact and act on it. They fail if it does not exist.</p>
+  <div id="wfs"></div>
+</section>
+
+<section class="band" id="storage">
+  <h2>What is stored where</h2>
+  <p class="lead"><code>&lt;project&gt;</code> stands for the JFrog project key, <code>&lt;tree12&gt;</code> for the first 12 characters of the tree hash, <code>&lt;run&gt;</code> for the PR run number.</p>
+  <table class="stack"><thead><tr><th style="width:20%">What</th><th style="width:32%">Where</th><th style="width:22%">Written by</th><th>Used for</th></tr></thead><tbody id="storerows"></tbody></table>
+</section>
+
+<section class="band pale" id="checks">
+  <h2>Five checks stand between a commit and production</h2>
+  <p class="lead">Each one answers a different question. Two separate key pairs are involved: the developer’s key signs commits, the pipeline’s key signs evidence.</p>
+  <ol class="checks" id="checkrows"></ol>
+</section>
+
+<section class="band slate" id="gate-sim">
+  <h2>Try the gate yourself</h2>
+  <p class="lead">These are the rules of <code>policy/gate.rego</code>. Set what the platform returns for an image and read the decision. The refusal messages are the ones you see in the run’s summary.</p>
+  <div class="presets" id="presets"></div>
+  <div class="sim">
+    <div>
+      <fieldset class="seg"><legend>Target stage</legend>
+        <label><input type="radio" name="stage" value="DEV" id="s-dev"><span>DEV</span></label>
+        <label><input type="radio" name="stage" value="STAGING" id="s-stg"><span>STAGING</span></label>
+        <label><input type="radio" name="stage" value="PROD" id="s-prd"><span>PROD</span></label>
+      </fieldset>
+      <div id="picks"></div>
+    </div>
+    <div class="out"><div id="verdict" aria-live="polite"></div>
+      <details><summary>The JSON the gate receives</summary><pre id="json"></pre></details></div>
+  </div>
+</section>
+
+<section class="band" id="red">
+  <h2>When it goes red</h2>
+  <p class="lead">A refusal is usually the pipeline working. Find the message, then the cause.</p>
+  <table class="stack"><thead><tr><th style="width:29%">What you see</th><th style="width:34%">Why</th><th>What to do</th></tr></thead><tbody id="redrows"></tbody></table>
+</section>
+
+<section class="band pale" id="gaps">
+  <h2>What this pipeline does not catch yet</h2>
+  <p class="lead">Found while checking this page against the code, the run logs and the repository settings on 24 December 2026. The first two matter most, because together they let a vulnerable image reach PROD with a green gate.</p>
+  <ul class="gaps" id="gaprows"></ul>
+</section>
+
+<footer class="band"><p>Describes the repository at commit <code>64c0e41</code>. Run numbers, times (UTC), evidence counts and gate decisions come from the GitHub Actions logs. Deployments are mocked: <code>scripts/mock-cd.sh</code> only prints a line.</p></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const P='&lt;project&gt;';
+const c=s=>`<code>${s}</code>`;
+
+/* ---------- the journey ---------- */
+const EV={bi:'build-identity',ut:'unit-test',sc:'security-scan',ad:'release-approval',ar:'release-approval'};
+const STEPS=[
+ {tab:'Commit',when:'10:32, PR pipeline run 9',h:'A signed commit arrives in a pull request',
+  p:'The first job computes the tree hash and asks Artifactory whether this content already has an image.',
+  flows:[['repo','run','Checks out the PR’s own commit, <code>df61283</code>'],['run','dev','Asks: any image with <code>lab.source.tree</code> = 7aa65138…?'],['dev','run','Answer: none. Continue to test and build']],
+  check:['Is this content new?','Yes, so the build jobs run. If not, they would all be skipped.'],
+  refs:['feature'],ev:[],run:'Built before?'},
+ {tab:'Build',when:'10:32 to 10:33, PR pipeline run 9',h:'Tests pass, then the image is built once',
+  p:'The build job waits for the tests. npm packages and the Node base image come through Artifactory’s virtual repositories.',
+  flows:[['run','dev','Pushes image <code>7aa651385a73-9</code>'],['run','dev','Labels it with the property <code>lab.source.tree</code>'],['run','bi','Publishes build-info number 9, listing the image layers']],
+  check:['Did the tests pass?','5 run, 0 failed. A failure here means no image at all.'],
+  refs:['feature'],ev:[],img:1,run:'Unit tests, then Build &amp; publish'},
+ {tab:'Attest',when:'10:33, PR pipeline run 9',h:'Three signed statements are attached',
+  p:'Two jobs run in parallel. Each writes a small JSON statement, signs it with the pipeline’s key, and attaches it to the image’s <code>manifest.json</code>.',
+  flows:[['repo','run','Reads trusted commit keys from the <b>base</b> branch, not from the PR'],['run','dev','Attaches <code>build-identity</code> and <code>unit-test</code>'],['xray','run','Returns the scan result for build 9'],['run','dev','Attaches <code>security-scan</code>']],
+  check:['Who wrote this commit?','A key listed in <code>.trust/allowed_signers</code>, so <code>signatureVerified</code> is recorded as true.'],
+  refs:['feature'],ev:['bi','ut','sc'],img:1,run:'Attest and Security scan'},
+ {tab:'DEV',when:'10:34, Promote run 7',h:'Merging to dev opens the first gate',
+  p:'The merge is a new commit with the same tree, so the existing image is found. Nothing is rebuilt.',
+  flows:[['repo','run','Push to <code>dev</code> starts Promote'],['dev','gate','3 evidence records, signatures checked by the platform'],['run','app','Creates version <code>1.0.9</code> from build 9 and promotes it to DEV']],
+  check:['Gate decision for DEV','Needs build identity and unit tests. Both present and good.'],
+  refs:['feature','dev'],ev:['bi','ut','sc'],img:1,stage:1,gate:'ALLOW',run:'Promote'},
+ {tab:'STAGING',when:'10:34 to 10:35, PR run 10 and Promote run 8',h:'The same image moves to staging',
+  p:'The pull request from dev to staging ran the PR pipeline too. It answered “already built” and skipped every build job.',
+  flows:[['repo','run','Push to <code>staging</code> starts Promote'],['dev','gate','The same 3 records'],['run','app','Promotes version 1.0.9 to STAGING'],['dev','stg','AppTrust copies the image']],
+  check:['Gate decision for STAGING','Now the scan is required as well, with no critical findings.'],
+  refs:['feature','dev','staging'],ev:['bi','ut','sc'],img:1,stage:2,gate:'ALLOW',run:'Promote'},
+ {tab:'v1.0.0',no:1,when:'10:36, Release run 1',h:'Refused: nobody approved it',
+  p:'main holds the same content, and tag v1.0.0 starts Release. The image is fine, but production also needs a person’s decision.',
+  flows:[['repo','run','Tag <code>v1.0.0</code> starts Release'],['dev','gate','3 records, none of them an approval'],['gate','run','DENY. The release and deploy jobs are skipped']],
+  check:['Gate decision for PROD','Missing evidence counts as a no.'],
+  refs:['feature','dev','staging','main','v1.0.0'],ev:['bi','ut','sc'],img:1,stage:2,gate:'DENY',why:'no verified release-approval evidence',run:'Release'},
+ {tab:'v1.0.1',no:1,when:'10:36 to 10:37, Approve run 1 and Release run 2',h:'Refused: approved by the wrong role',
+  p:'Someone ran Approve release with the role Developer. The approval is signed and stored like any other statement. The gate reads what it says.',
+  flows:[['run','dev','Approve attaches <code>release-approval</code>, role Developer'],['repo','run','Tag <code>v1.0.1</code> starts Release'],['dev','gate','4 records, one approval with the wrong role'],['gate','run','DENY. The release and deploy jobs are skipped']],
+  check:['Gate decision for PROD','A valid signature proves who signed the record. The policy decides whether its content is good enough.'],
+  refs:['feature','dev','staging','main','v1.0.1'],ev:['bi','ut','sc','ad'],img:1,stage:2,gate:'DENY',why:'no release-approval by a Release Manager (found roles: ["Developer"])',run:'Approve release, then Release'},
+ {tab:'v1.0.2',when:'10:37 to 10:39, Approve run 2 and Release run 3',h:'Released, about seven minutes after the first step',
+  p:'A Release Manager’s approval is added. The Developer’s record stays, because evidence is added and never replaced.',
+  flows:[['run','dev','Approve attaches <code>release-approval</code>, role Release Manager'],['repo','run','Tag <code>v1.0.2</code> starts Release'],['dev','gate','5 records'],['run','app','Releases version 1.0.9'],['stg','prd','AppTrust copies the image']],
+  check:['Gate decision for PROD','One approval by a Release Manager is enough, whatever other approvals exist.'],
+  refs:['feature','dev','staging','main','v1.0.2'],ev:['bi','ut','sc','ad','ar'],img:1,stage:3,gate:'ALLOW',run:'Approve release, then Release'}
+];
+const REF={feature:'df61283',dev:'64c0e41',staging:'5265397',main:'09b4605'};
+const sealUse=id=>`<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+let cur=0,prev=[];
+
+function show(i){
+  cur=i;const s=STEPS[i];
+  $('steps').innerHTML=STEPS.map((t,k)=>`<button type="button" data-k="${k}" class="${k<=i?(t.no?'no':'done'):''}"${k===i?' aria-current="step"':''}>${t.tab}${t.no?' <span class="x">refused</span>':''}</button>`).join('');
+  const tag=s.refs.find(r=>r[0]==='v');
+  $('refs').innerHTML=['feature','dev','staging','main'].map(r=>`<li class="${s.refs.includes(r)?'':'off'}">${r}<code>${s.refs.includes(r)?REF[r]:'–'}</code></li>`).join('')+`<li class="${tag?'':'off'}">tag<code>${tag||'–'}</code></li>`;
+  $('run').innerHTML=s.run;
+  $('gate').innerHTML=!s.gate?'<span class="mut">Not asked yet. CI never decides about promotion.</span>':`<div class="verdict ${s.gate==='DENY'?'deny':''}">${s.gate}</div>${s.why?`<span class="why">${s.why}</span>`:`<span class="mut">for ${['','DEV','STAGING','PROD'][s.stage]}</span>`}`;
+  const slots=['bi','ut','sc','ad','ar'].filter(k=>k!=='ad'||s.ev.includes('ad'));
+  $('dev').innerHTML=!s.img?'<span class="mut">No image for this content.</span>':
+   `<div class="img"><code>7aa651385a73-9</code><ul class="seals">${slots.map(k=>{const has=s.ev.includes(k);return `<li class="${has?(k==='ad'?'bad':''):'off'} ${has&&!prev.includes(k)?'new':''}">${sealUse(has?(k==='ad'?'badseal':'seal'):'noseal')}<span>${EV[k]}${has&&k==='ad'?', Developer':has&&k==='ar'?', Release Manager':''}</span></li>`}).join('')}</ul></div>`;
+  const copy=(n,when)=>s.stage>=n?`<div class="img"><code>7aa651385a73-9</code><span>Same bytes, copied from ${when}</span></div>`:'<span class="mut">Empty for this content.</span>';
+  $('stg').innerHTML=copy(2,'dev');$('prd').innerHTML=copy(3,'staging');
+  $('bi').innerHTML=s.img?'Number 9: image and layers':'<span class="mut">Nothing yet</span>';
+  $('xray').innerHTML=s.ev.includes('sc')?'Scanned build 9, 0 reported':'<span class="mut">Scans the published build</span>';
+  $('app').innerHTML=(s.stage?'<span class="mut">1.0.9, made from build 9</span>':'<span class="mut">Created at the first promotion</span>')+`<span class="track">${['DEV','STAGING','PROD'].map((t,k)=>`<span class="${s.stage>k?'hit':''}">${t}</span>`).join('')}</span>`;
+  const act=new Set(s.flows.flatMap(f=>[f[0],f[1]]));
+  for(const k of['repo','run','gate','dev','stg','prd','bi','xray','app']){$('n-'+k).classList.toggle('on',act.has(k))}
+  $('tell').innerHTML=`<div><time>${s.when}</time><h2>${s.h}</h2></div><p>${s.p}</p><ol>${s.flows.map((f,k)=>`<li><span class="dot">${k+1}</span><span>${f[2]}</span></li>`).join('')}</ol><div class="check"><b>${s.check[0]}</b>${s.check[1]}</div><div class="go"><button type="button" class="btn" id="back" ${i?'':'disabled'}>Back</button><button type="button" class="btn main" id="next">${i<STEPS.length-1?'Next: '+STEPS[i+1].tab:'Start again'}</button></div>`;
+  prev=s.ev;wires();
+  const strip=$('steps'),on=strip.children[i];strip.scrollLeft=on.offsetLeft-strip.offsetLeft-(strip.clientWidth-on.offsetWidth)/2;
+}
+function wires(){
+  const m=$('map').getBoundingClientRect(),fl=STEPS[cur].flows;
+  if(getComputedStyle($('wires')).display==='none')return;
+  const box=k=>{const r=$('n-'+k).getBoundingClientRect();return{l:r.left-m.left,r:r.right-m.left,t:r.top-m.top,b:r.bottom-m.top,x:(r.left+r.right)/2-m.left,y:(r.top+r.bottom)/2-m.top}};
+  /* every arrow gets its own port on each node it touches, ordered by where the other end sits */
+  const ports={};
+  fl.forEach((f,i)=>[0,1].forEach(e=>{const a=box(f[e]),b=box(f[1-e]);const side=b.l>=a.r?'r':b.r<=a.l?'l':b.t>=a.b?'b':'t';(ports[f[e]+side]??=[]).push({i,e,side,a,key:side==='r'||side==='l'?b.y:b.x})}));
+  const at={};
+  for(const L of Object.values(ports)){L.sort((p,q)=>p.key-q.key||p.i-q.i);L.forEach((p,k)=>{const f=(k+1)/(L.length+1),a=p.a;at[p.i+'.'+p.e]=p.side==='r'?[a.r,a.t+(a.b-a.t)*f,1,0]:p.side==='l'?[a.l,a.t+(a.b-a.t)*f,-1,0]:p.side==='b'?[a.l+(a.r-a.l)*f,a.b,0,1]:[a.l+(a.r-a.l)*f,a.t,0,-1]})}
+  let line='',dots='';
+  fl.forEach((f,i)=>{const s=at[i+'.0'],t=at[i+'.1'],G=11;
+    const x1=s[0],y1=s[1],x2=t[0]+t[2]*G,y2=t[1]+t[3]*G,d=Math.max(12,Math.min(44,Math.abs(s[2]?x2-x1:y2-y1)*.6));
+    const a=[x1+s[2]*d,y1+s[3]*d],b=[x2+t[2]*d,y2+t[3]*d];
+    const mid=k=>(( [x1,y1][k] )+3*a[k]+3*b[k]+[x2,y2][k])/8;
+    const mx=mid(0)+(s[2]?0:20),my=mid(1)-(s[2]&&Math.abs(x2-x1)<30?20:0);
+    const path=`M${x1} ${y1}C${a} ${b} ${x2} ${y2}`;
+    line+=`<path d="${path}" fill="none" stroke="var(--bg)" stroke-width="7"/><path d="${path}" fill="none" stroke="var(--ink)" stroke-width="2.500"/>`;
+    const [px,py]=[t[0]+t[2]*2,t[1]+t[3]*2],n=[-t[3],t[2]];
+    line+=`<polygon fill="var(--ink)" points="${px},${py} ${x2+n[0]*6},${y2+n[1]*6} ${x2-n[0]*6},${y2-n[1]*6}"/>`;
+    dots+=`<circle cx="${mx}" cy="${my}" r="11" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><text x="${mx}" y="${my+4.500}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--bg)">${i+1}</text>`;
+  });
+  $('wires').innerHTML=line+dots;
+}
+$('steps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=+b.dataset.k;show(k);$('steps').children[k].focus()});
+$('tell').addEventListener('click',e=>{if(e.target.id==='back'){show(cur-1);($('back').disabled?$('next'):$('back')).focus({preventScroll:true})}if(e.target.id==='next'){show((cur+1)%STEPS.length);$('next').focus({preventScroll:true})}});
+$('steps').addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(!d)return;e.preventDefault();const k=Math.max(0,Math.min(STEPS.length-1,cur+d));show(k);$('steps').children[k].focus()});
+
+/* ---------- tables ---------- */
+const label=(id,rows,heads)=>{$(id).innerHTML=rows.map(r=>typeof r==='string'?`<tr class="grp"><td colspan="${heads.length}">${r}</td></tr>`:`<tr>${r.map((x,i)=>`<td${i?` data-l="${heads[i]}"`:''}>${x}</td>`).join('')}</tr>`).join('')};
+
+label('partrows',[
+ ['GitHub repository','Holds the code, the workflows, the policy and the list of trusted commit keys.','A commit cannot be altered without changing its hash, and its signature shows which key made it.'],
+ ['GitHub Actions','Runs every job on a fresh machine: tests, build, signing, gate, promotion.','It is not trusted by default. The gate ignores what earlier jobs claim and reads the platform.'],
+ ['Artifactory','Stores the images in three repositories, one per stage, and supplies npm packages and the base image.','Every image manifest has a digest, so changed bytes would show up as a different digest.'],
+ ['Evidence','Signed JSON statements attached to one exact <code>manifest.json</code>.','The platform checks each signature against a registered public key and reports <code>verified</code>.'],
+ ['Xray','Scans the published build and reports findings.','The script fails when no result comes back, so silence is never read as “zero findings”.'],
+ ['AppTrust','Tracks application version 1.0.<i>n</i> through DEV, STAGING and PROD, and copies the image between repositories.','It runs its own exit, entry and release gates as well. All of them passed in this run.'],
+ ['OPA and gate.rego','Turns the collected evidence into ALLOW or DENY, with reasons.','The rules start from “no”. 15 policy tests cover them, and all pass.']
+],['Component','Its job','Why rely on it']);
+
+label('storerows',[
+ 'In GitHub',
+ ['Code, workflows, policy','The git repository','Commits and merges','Everything. The tree hash is computed from it'],
+ ['Trusted commit keys (public)',c('.trust/allowed_signers')+', read from the PR’s base branch','A reviewed commit','Checking the commit signature. A PR cannot add its own key'],
+ ['Evidence signing key (private)','Secret '+c('JFROG_CLI_SIGNING_KEY'),'Lab setup','Signing evidence. Its public half is on the platform, under '+c('EVIDENCE_KEY_ALIAS')],
+ ['Test report',c('junit.xml')+', a temporary run artifact','Unit tests job','Passing results to the Attest job, which turns them into evidence'],
+ ['Gate decision','The run’s summary page','Verify job','Reading by people. It is not stored on the platform'],
+ 'In the JFrog platform',
+ ['Image',c(P+'-docker-dev-local/ledger-api/&lt;tree12&gt;-&lt;run&gt;/'),'Build &amp; publish job','Everything after CI. Never rebuilt'],
+ ['Content label','Property '+c('lab.source.tree')+' on those image files','Build &amp; publish job','Answering “built before?”'],
+ ['Evidence','Attached to that image’s '+c('manifest.json'),'Attest, Security scan and Approve jobs','The gate’s only source of facts'],
+ ['Build-info',c(P+'-build-info')+', number '+c('&lt;run&gt;'),c('jf rt build-publish'),'Telling Xray what to scan and AppTrust what a version contains'],
+ ['Application version','AppTrust, '+c(P+'-ledger-api 1.0.&lt;run&gt;'),'Promote job, first time only','Recording which stage the build has reached'],
+ ['Promoted copies',c(P+'-docker-staging-local')+' and '+c(P+'-docker-prod-local'),'AppTrust, on promotion','Serving each environment from its own repository'],
+ ['npm packages, base image','Virtual repositories '+c(P+'-npm')+' and '+c(P+'-docker'),'Cached from upstream','Installing and building without touching public registries']
+],['What','Where','Written by','Used for']);
+
+/* ---------- workflows ---------- */
+const PROBE={n:'Built before?',t:'Finds the image by tree hash, or stops with an error.',s:'identity.sh'};
+const VERIFY={n:'Verify',t:'Collects the evidence and asks the policy.',s:'collect.sh, decide.sh',g:1};
+const DEPLOY={n:'Deploy (mock)',t:'Prints what it would deploy. Changes nothing.',s:'mock-cd.sh'};
+$('wfs').innerHTML=[
+ {n:'PR pipeline',f:'pr.yml',on:'Pull request into dev, staging or main',d:'Works on the PR’s own last commit, not GitHub’s trial merge, so the tree matches what the developer signed.',
+  cols:[[{...PROBE,t:'Computes the tree hash and searches Artifactory.'}],[{n:'Unit tests',i:'Only if the content is new',t:'npm ci through Artifactory, then npm test.',s:'npm test'},{n:'Build skipped',i:'Only if already built',t:'Says so and ends.',q:1}],[{n:'Build &amp; publish',t:'Builds, pushes, labels with the tree, publishes build-info.',s:'publish-image.sh'}],[{n:'Attest',t:'Signs build-identity and unit-test.',s:'build-identity.sh, junit-predicate.sh, attest.sh'},{n:'Security scan',t:'Scans the build, signs security-scan.',s:'security-scan.sh, attest.sh'}]]},
+ {n:'Promote',f:'promote.yml',on:'Push to dev or staging',d:'The branch name picks the stage. Each job needs the one before it, so a refusal stops everything after it.',
+  cols:[[PROBE],[VERIFY],[{n:'Promote the same artifact',t:'Creates the version once, then moves it to the stage.',s:'promote.sh'}],[DEPLOY]]},
+ {n:'Approve release',f:'approve.yml',on:'Started by hand, with approver, role and ticket',d:'Always targets the content of main. It stands in for a change-management system such as ServiceNow.',
+  cols:[[PROBE],[{n:'Record the approval',t:'Signs a release-approval statement and attaches it to the image. It decides nothing.',s:'approval-predicate.sh, attest.sh'}]]},
+ {n:'Release',f:'release.yml',on:'Push of a tag that starts with v',d:'Same shape as Promote, with the stage fixed to PROD. The tag is only a trigger: the version stays 1.0.9, from the build number.',
+  cols:[[PROBE],[VERIFY],[{n:'Release the same artifact',t:'Releases the version, which copies the image to prod.',s:'promote.sh PROD'}],[DEPLOY]]}
+].map(w=>`<div class="wf"><div><h3>${w.n}</h3><p class="on">${w.on}</p><p>${w.d}</p><p style="margin-top:6px">${c('.github/workflows/'+w.f)}</p></div><div class="jobs">${w.cols.map(col=>`<div>${col.map(j=>`<div class="job${j.g?' gate':''}${j.q?' quiet':''}"><b>${j.n}</b>${j.i?`<i>${j.i}</i>`:''}${j.t}${j.s?`<code>${j.s}</code>`:''}</div>`).join('')}</div>`).join('')}</div></div>`).join('');
+
+/* ---------- checks ---------- */
+$('checkrows').innerHTML=[
+ ['Is it the same content?','The tree hash of the checked-out code finds the image. The gate then compares it with the tree written inside the signed build-identity statement.','A different tree: “belongs to different content”. No image: the workflow stops before the gate.'],
+ ['Who wrote it?',`${c('git verify-commit')} checks the last commit of the PR against ${c('.trust/allowed_signers')} from the base branch. GitHub’s own merge commits pass only if a trusted parent has exactly the same tree.`,`The build still succeeds, but ${c('signatureVerified: false')} is recorded and every gate refuses it.`],
+ ['Is the statement genuine?','Evidence is signed with the pipeline’s private key and bound to one image. The platform checks the signature with the public key and returns the result.',`Anything not ${c('verified: true')} is treated as if it were not there.`],
+ ['Is it good enough for this stage?',`${c('gate.rego')} reads the content of the verified statements: failures, critical findings, the approver’s role.`,'The reasons are printed, the job fails, and promotion and deployment never start.'],
+ ['Does the platform agree?','AppTrust evaluates its own gates on the version when it leaves one stage and enters the next. They are configured on the platform, not in this repository.','The promotion command would be refused. This did not happen in the logged run.']
+].map(r=>`<li><h3>${r[0]}</h3><div><span>How it is checked</span>${r[1]}</div><div><span>If it fails</span>${r[2]}</div></li>`).join('');
+
+/* ---------- gate simulator ---------- */
+const TREE='7aa651385a73';
+const mk=(kind,predicate,verified=true)=>({kind,verified,signer:'<evidence-key-alias>',predicate});
+const gBI={signatureVerified:true,tree:TREE},gUT={tests:5,failed:0},gSC={critical:0,high:0};
+const ap=role=>mk('release-approval',{role,ticket:role==='Developer'?'CHG0099999':'CHG0012345'});
+const FIELDS=[
+ {id:'f-bi',k:'build-identity',st:['DEV','STAGING','PROD'],o:[['Signed by a trusted key',[mk('build-identity',gBI)]],['Commit not signed by a trusted key',[mk('build-identity',{...gBI,signatureVerified:false})]],['Describes different content',[mk('build-identity',{...gBI,tree:'41c09be2d7f0'})]],['Evidence signature invalid',[mk('build-identity',gBI,false)]],['Missing',[]]]},
+ {id:'f-ut',k:'unit-test',st:['DEV','STAGING','PROD'],o:[['All tests passed',[mk('unit-test',gUT)]],['One test failed',[mk('unit-test',{...gUT,failed:1})]],['Evidence signature invalid',[mk('unit-test',gUT,false)]],['Missing',[]]]},
+ {id:'f-sc',k:'security-scan',st:['STAGING'],o:[['No critical findings',[mk('security-scan',gSC)]],['3 critical findings',[mk('security-scan',{...gSC,critical:3})]],['Evidence signature invalid',[mk('security-scan',gSC,false)]],['Missing',[]]]},
+ {id:'f-ap',k:'release-approval',st:['PROD'],o:[['None',[]],['By a Developer',[ap('Developer')]],['By a Release Manager',[ap('Release Manager')]],['Both, one after the other',[ap('Developer'),ap('Release Manager')]],['Evidence signature invalid',[{...ap('Release Manager'),verified:false}]]]}
+];
+/* a line-by-line port of policy/gate.rego */
+function decide(input){
+  const ev=k=>input.evidence.filter(e=>e.kind===k&&e.verified===true),d=[];
+  if(!ev('build-identity').length)d.push('no verified build-identity evidence');
+  if(ev('build-identity').some(e=>e.predicate.signatureVerified!==true))d.push('build-identity signature not verified');
+  if(ev('build-identity').some(e=>e.predicate.tree!==input.expected_tree))d.push('build-identity belongs to different content');
+  if(!ev('unit-test').length)d.push('no verified unit-test evidence');
+  if(ev('unit-test').some(e=>e.predicate.failed>0))d.push('unit-test has failures');
+  if(input.stage==='STAGING'&&!ev('security-scan').length)d.push('no verified security-scan evidence');
+  if(input.stage==='STAGING'&&ev('security-scan').some(e=>e.predicate.critical>0))d.push('security-scan has critical findings');
+  const a=ev('release-approval');
+  if(input.stage==='PROD'&&!a.length)d.push('no verified release-approval evidence');
+  if(input.stage==='PROD'&&a.length&&!a.some(e=>e.predicate.role==='Release Manager'))d.push(`no release-approval by a Release Manager (found roles: ${JSON.stringify(a.map(e=>e.predicate.role))})`);
+  return d;
+}
+const gateInput=(stage,v)=>({stage,expected_tree:TREE,evidence:FIELDS.flatMap((f,i)=>f.o[v[i]][1])});
+const PRE=[['v1.0.0, no approval','PROD',[0,0,0,0]],['v1.0.1, wrong role','PROD',[0,0,0,1]],['v1.0.2, released','PROD',[0,0,0,3]],['Unsigned commit','DEV',[1,0,0,0]],['Critical finding, STAGING','STAGING',[0,0,1,0]],['Critical finding, PROD','PROD',[0,0,1,2]]];
+$('presets').innerHTML=PRE.map((p,i)=>`<button type="button" data-i="${i}">${p[0]}</button>`).join('');
+$('picks').innerHTML=FIELDS.map(f=>`<div class="pick"><label for="${f.id}">${f.k}</label><select id="${f.id}">${f.o.map((o,i)=>`<option value="${i}">${o[0]}</option>`).join('')}</select><small id="${f.id}-n"></small></div>`).join('');
+const stageNow=()=>document.querySelector('input[name=stage]:checked').value;
+function sim(){
+  const stage=stageNow(),v=FIELDS.map(f=>+$(f.id).value),input=gateInput(stage,v),d=decide(input);
+  FIELDS.forEach(f=>$(f.id+'-n').textContent=f.st.includes(stage)?`Checked at ${stage}`:`Not checked at ${stage}. The policy ignores it here`);
+  const gap=stage==='PROD'&&!d.length&&(v[2]!==0);
+  $('verdict').innerHTML=(d.length?`<div class="verdict deny">DENY</div><ul>${d.map(x=>`<li>${c(x)}</li>`).join('')}</ul>`:`<div class="verdict">ALLOW</div><p>No rule objects, so the artifact may move to ${stage}.</p>`)
+   +(gap?`<p class="warn"><b>This one is a real gap.</b> The scan rules apply only when the stage is STAGING, so the PROD gate accepts this image. See <a href="#gaps">known gaps</a>.</p>`:'');
+  $('json').textContent=JSON.stringify(input,null,2);
+}
+function preset(i){const p=PRE[i];document.querySelector(`input[name=stage][value=${p[1]}]`).checked=true;FIELDS.forEach((f,k)=>$(f.id).value=p[2][k]);sim()}
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(b)preset(+b.dataset.i)});
+$('gate-sim').addEventListener('change',sim);
+
+/* ---------- troubleshooting ---------- */
+label('redrows',[
+ ['No build exists for this content','The branch tip has a tree that no pull request ever built. Usually the merge combined two sides, or someone pushed directly.','Bring the PR branch up to date with its target, let the PR pipeline run, then merge.'],
+ ['no verified security-scan evidence','The image was built before the scan job existed. This stopped Promote run 4 on 22 December.','Merge a change through a PR. New content gets a new image with a scan attached. That is how it was solved.'],
+ ['build-identity signature not verified','The last commit of the PR was not signed by a key in '+c('.trust/allowed_signers')+'.','Sign a commit that also changes a file. Re-signing the same files keeps the same tree, so the pipeline finds the old image and its bad record.'],
+ ['no release-approval by a Release Manager','An approval exists, but with another role.','Run Approve release again with the right role, then re-run the failed Release jobs. The evidence is read fresh, so a new tag is not needed.'],
+ ['Attest or Security scan failed after the image was pushed','The image already carries its tree label, so a fresh run would answer “already built” and never add the missing evidence.','Use “Re-run failed jobs”, not “Re-run all jobs”.'],
+ ['Xray returned no result','Xray had not finished reading the new build after six tries, about a minute.','Re-run the failed job.']
+],['Message','Why','What to do']);
+
+/* ---------- gaps ---------- */
+$('gaprows').innerHTML=[
+ [1,'PROD does not check the security scan',`Both scan rules in ${c('gate.rego')} apply only to STAGING. Evaluated with OPA, an image with 3 critical findings and a valid approval gets ALLOW for PROD. A PR straight into main skips the staging gate, leaving only AppTrust’s own rules.`,'Apply the two scan rules to PROD as well, and add a test for each.'],
+ [1,'“0 findings” does not mean no vulnerabilities',`By default ${c('jf build-scan')} returns only violations of a configured Xray policy. The scan evidence says 0 in total, while npm’s advisory database lists 8 advisories for this lockfile, 2 of them high.`,`Add ${c('--vuln')} in ${c('security-scan.sh')}, or confirm that an Xray policy and watch cover this build.`],
+ [0,'The approver’s role is self-declared','Whoever starts Approve release types a name and picks a role. The same pipeline key signs approvals and test results, and the gate never looks at which key signed.','Fine for a lab mock. For real use, take the approval from an authenticated system with its own key, and check the signer.'],
+ [0,'The branches are not protected',`${c('CODEOWNERS')} counts on required reviews, but dev, staging and main have no protection rules, so nothing enforces them.`,'Require a pull request, a code-owner review and an up-to-date branch on all three.'],
+ [0,'The gate trusts the policy it is given',`${c('gate.rego')} is read from the commit being judged, while the trusted keys come from the base branch. A merged change to the policy judges itself.`,'Protected branches with code-owner review close most of this.'],
+ [0,'OPA is downloaded fresh, unpinned',`Each gate run fetches ${c('latest')} from openpolicyagent.org, while npm packages and the base image come through Artifactory.`,'Pin a version, check its checksum and serve it from Artifactory.'],
+ [0,'The mock deploy names the dev repository',`Even for production, ${c('mock-cd.sh')} is given the image path in ${c('docker-dev-local')}.`,'Before connecting a real deployer, pass the path of the promoted copy, by digest.']
+].map(g=>`<li class="${g[0]?'hot':''}"><h3>${g[1]}</h3><p>${g[2]}</p><p><b>Next step:</b> ${g[3]}</p></li>`).join('');
+
+show(0);preset(1);
+const mapRO=new ResizeObserver(wires);mapRO.observe($('map'));
+if(document.fonts)document.fonts.ready.then(wires);
+}
+</script>
+</body>
+</html>
