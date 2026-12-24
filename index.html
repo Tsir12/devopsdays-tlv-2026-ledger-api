@@ -190,7 +190,6 @@ tr.grp td{padding-top:24px;font:600 21px/1.2 var(--serif);border-bottom:2px soli
 .out ul{padding-left:20px}
 .out li{margin:4px 0}
 .out li code{color:var(--red);font-weight:600}
-.warn{margin-top:12px;padding:12px 14px;background:var(--pale);font-size:15px}
 details{margin-top:14px}
 summary{cursor:pointer;font-weight:600;min-height:32px}
 pre{margin:8px 0 0;padding:12px;background:var(--pale);font:13px/1.5 var(--mono);overflow:auto;max-height:340px}
@@ -326,11 +325,11 @@ footer p{max-width:80ch}
 
 <section class="band pale" id="gaps">
   <h2>What this pipeline does not catch yet</h2>
-  <p class="lead">Found while checking this page against the code, the run logs and the repository settings on 24 December 2026. The first two matter most, because together they let a vulnerable image reach PROD with a green gate.</p>
+  <p class="lead">Found while checking this page against the code, the run logs and the repository settings on 24 December 2026. The first matters most: the gate requires a clean scan for STAGING and PROD, but the scan can report clean when it is not.</p>
   <ul class="gaps" id="gaprows"></ul>
 </section>
 
-<footer class="band"><p>Describes the repository at commit <code>64c0e41</code>. Run numbers, times (UTC), evidence counts and gate decisions come from the GitHub Actions logs. Deployments are mocked: <code>scripts/mock-cd.sh</code> only prints a line.</p></footer>
+<footer class="band"><p>Describes the workflows at commit <code>64c0e41</code>, plus one later policy change: PROD now requires the security scan too. The run shown happened before that change, and its scan evidence would also satisfy the new rule. Run numbers, times (UTC), evidence counts and gate decisions come from the GitHub Actions logs. Deployments are mocked: <code>scripts/mock-cd.sh</code> only prints a line.</p></footer>
 
 <script>
 {
@@ -444,7 +443,7 @@ label('partrows',[
  ['Evidence','Signed JSON statements attached to one exact <code>manifest.json</code>.','The platform checks each signature against a registered public key and reports <code>verified</code>.'],
  ['Xray','Scans the published build and reports findings.','The script fails when no result comes back, so silence is never read as “zero findings”.'],
  ['AppTrust','Tracks application version 1.0.<i>n</i> through DEV, STAGING and PROD, and copies the image between repositories.','It runs its own exit, entry and release gates as well. All of them passed in this run.'],
- ['OPA and gate.rego','Turns the collected evidence into ALLOW or DENY, with reasons.','The rules start from “no”. 15 policy tests cover them, and all pass.']
+ ['OPA and gate.rego','Turns the collected evidence into ALLOW or DENY, with reasons.','The rules start from “no”. 18 policy tests cover them, and all pass.']
 ],['Component','Its job','Why rely on it']);
 
 label('storerows',[
@@ -496,7 +495,7 @@ const ap=role=>mk('release-approval',{role,ticket:role==='Developer'?'CHG0099999
 const FIELDS=[
  {id:'f-bi',k:'build-identity',st:['DEV','STAGING','PROD'],o:[['Signed by a trusted key',[mk('build-identity',gBI)]],['Commit not signed by a trusted key',[mk('build-identity',{...gBI,signatureVerified:false})]],['Describes different content',[mk('build-identity',{...gBI,tree:'41c09be2d7f0'})]],['Evidence signature invalid',[mk('build-identity',gBI,false)]],['Missing',[]]]},
  {id:'f-ut',k:'unit-test',st:['DEV','STAGING','PROD'],o:[['All tests passed',[mk('unit-test',gUT)]],['One test failed',[mk('unit-test',{...gUT,failed:1})]],['Evidence signature invalid',[mk('unit-test',gUT,false)]],['Missing',[]]]},
- {id:'f-sc',k:'security-scan',st:['STAGING'],o:[['No critical findings',[mk('security-scan',gSC)]],['3 critical findings',[mk('security-scan',{...gSC,critical:3})]],['Evidence signature invalid',[mk('security-scan',gSC,false)]],['Missing',[]]]},
+ {id:'f-sc',k:'security-scan',st:['STAGING','PROD'],o:[['No critical findings',[mk('security-scan',gSC)]],['3 critical findings',[mk('security-scan',{...gSC,critical:3})]],['Evidence signature invalid',[mk('security-scan',gSC,false)]],['Missing',[]]]},
  {id:'f-ap',k:'release-approval',st:['PROD'],o:[['None',[]],['By a Developer',[ap('Developer')]],['By a Release Manager',[ap('Release Manager')]],['Both, one after the other',[ap('Developer'),ap('Release Manager')]],['Evidence signature invalid',[{...ap('Release Manager'),verified:false}]]]}
 ];
 /* a line-by-line port of policy/gate.rego */
@@ -507,8 +506,9 @@ function decide(input){
   if(ev('build-identity').some(e=>e.predicate.tree!==input.expected_tree))d.push('build-identity belongs to different content');
   if(!ev('unit-test').length)d.push('no verified unit-test evidence');
   if(ev('unit-test').some(e=>e.predicate.failed>0))d.push('unit-test has failures');
-  if(input.stage==='STAGING'&&!ev('security-scan').length)d.push('no verified security-scan evidence');
-  if(input.stage==='STAGING'&&ev('security-scan').some(e=>e.predicate.critical>0))d.push('security-scan has critical findings');
+  const scan=['STAGING','PROD'].includes(input.stage);
+  if(scan&&!ev('security-scan').length)d.push('no verified security-scan evidence');
+  if(scan&&ev('security-scan').some(e=>e.predicate.critical>0))d.push('security-scan has critical findings');
   const a=ev('release-approval');
   if(input.stage==='PROD'&&!a.length)d.push('no verified release-approval evidence');
   if(input.stage==='PROD'&&a.length&&!a.some(e=>e.predicate.role==='Release Manager'))d.push(`no release-approval by a Release Manager (found roles: ${JSON.stringify(a.map(e=>e.predicate.role))})`);
@@ -522,9 +522,7 @@ const stageNow=()=>document.querySelector('input[name=stage]:checked').value;
 function sim(){
   const stage=stageNow(),v=FIELDS.map(f=>+$(f.id).value),input=gateInput(stage,v),d=decide(input);
   FIELDS.forEach(f=>$(f.id+'-n').textContent=f.st.includes(stage)?`Checked at ${stage}`:`Not checked at ${stage}. The policy ignores it here`);
-  const gap=stage==='PROD'&&!d.length&&(v[2]!==0);
-  $('verdict').innerHTML=(d.length?`<div class="verdict deny">DENY</div><ul>${d.map(x=>`<li>${c(x)}</li>`).join('')}</ul>`:`<div class="verdict">ALLOW</div><p>No rule objects, so the artifact may move to ${stage}.</p>`)
-   +(gap?`<p class="warn"><b>This one is a real gap.</b> The scan rules apply only when the stage is STAGING, so the PROD gate accepts this image. See <a href="#gaps">known gaps</a>.</p>`:'');
+  $('verdict').innerHTML=(d.length?`<div class="verdict deny">DENY</div><ul>${d.map(x=>`<li>${c(x)}</li>`).join('')}</ul>`:`<div class="verdict">ALLOW</div><p>No rule objects, so the artifact may move to ${stage}.</p>`);
   $('json').textContent=JSON.stringify(input,null,2);
 }
 function preset(i){const p=PRE[i];document.querySelector(`input[name=stage][value=${p[1]}]`).checked=true;FIELDS.forEach((f,k)=>$(f.id).value=p[2][k]);sim()}
@@ -543,7 +541,6 @@ label('redrows',[
 
 /* ---------- gaps ---------- */
 $('gaprows').innerHTML=[
- [1,'PROD does not check the security scan',`Both scan rules in ${c('gate.rego')} apply only to STAGING. Evaluated with OPA, an image with 3 critical findings and a valid approval gets ALLOW for PROD. A PR straight into main skips the staging gate, leaving only AppTrust’s own rules.`,'Apply the two scan rules to PROD as well, and add a test for each.'],
  [1,'“0 findings” does not mean no vulnerabilities',`By default ${c('jf build-scan')} returns only violations of a configured Xray policy. The scan evidence says 0 in total, while npm’s advisory database lists 8 advisories for this lockfile, 2 of them high.`,`Add ${c('--vuln')} in ${c('security-scan.sh')}, or confirm that an Xray policy and watch cover this build.`],
  [0,'The approver’s role is self-declared','Whoever starts Approve release types a name and picks a role. The same pipeline key signs approvals and test results, and the gate never looks at which key signed.','Fine for a lab mock. For real use, take the approval from an authenticated system with its own key, and check the signer.'],
  [0,'The branches are not protected',`${c('CODEOWNERS')} counts on required reviews, but dev, staging and main have no protection rules, so nothing enforces them.`,'Require a pull request, a code-owner review and an up-to-date branch on all three.'],
