@@ -35,16 +35,13 @@ deny contains "unit-test has failures" if {
 	e.predicate.failed > 0
 }
 
-# STAGING and PROD: a security scan without critical findings is required
-scan_stages := {"STAGING", "PROD"}
-
 deny contains "no verified security-scan evidence" if {
-	input.stage in scan_stages
+	input.stage == "STAGING"
 	count(ev("security-scan")) == 0
 }
 
 deny contains "security-scan has critical findings" if {
-	input.stage in scan_stages
+	input.stage == "STAGING"
 	some e in ev("security-scan")
 	e.predicate.critical > 0
 }

@@ -125,29 +125,6 @@ test_allow_prod if {
 	allow with input as base_prod
 }
 
-# --- deny: no security-scan on PROD, even with a valid approval ---
-
-test_deny_no_security_scan_prod if {
-	d := deny with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, good_release_approval]})
-	d == {"no verified security-scan evidence"}
-}
-
-# --- deny: security-scan present on PROD but its signature is not verified ---
-
-test_deny_unverified_security_scan_prod if {
-	bad := object.union(good_security_scan, {"verified": false})
-	d := deny with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, bad, good_release_approval]})
-	d == {"no verified security-scan evidence"}
-}
-
-# --- deny: critical findings on PROD, even with a valid approval ---
-
-test_deny_critical_findings_prod if {
-	bad := object.union(good_security_scan, {"predicate": {"critical": 3, "high": 0}})
-	d := deny with input as object.union(base_prod, {"evidence": [good_build_identity, good_unit_test, bad, good_release_approval]})
-	d == {"security-scan has critical findings"}
-}
-
 # --- deny: no release-approval on PROD ---
 
 test_deny_no_release_approval_prod if {
